@@ -23,6 +23,7 @@ from asistencia.serializers import MarcacionSerializer, TurnoSerializer
 from asistencia.services import consulta as servicio_consulta
 from asistencia.services import turnos as servicio_turnos
 from asistencia.services.auditoria import obtener_actor, obtener_ip_origen
+from asistencia.services.perfil import obtener_perfil
 
 FILTRO_ESTADO_TODOS = "todos"
 VALORES_FILTRO_ESTADO = (Estado.ACTIVO.value, Estado.INACTIVO.value, FILTRO_ESTADO_TODOS)
@@ -427,7 +428,15 @@ class MarcacionViewSet(
     def get_queryset(self):
         if self.action != "list":
             return super().get_queryset()
-        return servicio_consulta.consultar_marcaciones(self.request.query_params)
+        # CA-07: el trabajador ve solo las suyas; RR.HH. las de su empresa.
+        return servicio_consulta.consultar_marcaciones(
+            self.request.query_params, obtener_perfil(self.request)
+        )
+
+    def get_object(self):
+        marcacion = super().get_object()
+        servicio_consulta.verificar_acceso(marcacion, obtener_perfil(self.request))
+        return marcacion
 
     def paginate_queryset(self, queryset):
         pagina = super().paginate_queryset(queryset)

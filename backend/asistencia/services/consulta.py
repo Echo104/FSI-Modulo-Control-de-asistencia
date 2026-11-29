@@ -135,3 +135,15 @@ def nombres_trabajadores(marcaciones) -> dict[int, str]:
     if not ids:
         return {}
     return dict(Trabajador.objects.filter(pk__in=ids).values_list("pk", "apellidos_nombres"))
+
+
+def verificar_acceso(marcacion: Marcacion, perfil) -> None:
+    """CA-07 aplicado al detalle: solo RR.HH. (de la empresa) o el propio trabajador."""
+    if perfil.es_rrhh:
+        if perfil.empresa_id is not None and marcacion.empresa_id != perfil.empresa_id:
+            raise PermissionDenied("La marcación pertenece a otra empresa.")
+        return
+    if perfil.trabajador_id != marcacion.trabajador_id:
+        raise PermissionDenied(
+            "Solo el personal de RR.HH. puede ver las marcaciones de otro trabajador."
+        )
