@@ -27,3 +27,12 @@ def obtener_actor(request) -> str:
         return cabecera[:LONGITUD_MAXIMA_ACTOR]
 
     return ACTOR_POR_DEFECTO
+
+
+def obtener_ip_origen(request) -> str | None:
+    """IP del cliente (CA-10 de HU-02): primer salto de X-Forwarded-For o REMOTE_ADDR."""
+    if request is None:
+        return None
+    reenviada = (request.META.get("HTTP_X_FORWARDED_FOR") or "").split(",")[0].strip()
+    ip = reenviada or (request.META.get("REMOTE_ADDR") or "").strip()
+    return ip[:45] or None
