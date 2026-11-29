@@ -39,8 +39,7 @@ Módulo de Control de Asistencia del ERP académico (Fundamentos de Sistemas de 
    npm run dev    # http://localhost:5173
    ```
 
-> El frontend arranca en modo demostración. La estructura inicial del backend existe, pero la API de asistencia sigue pendiente. Consulta `frontend/README.md` y `frontend/docs/CONTRATOS_PENDIENTES.md` antes de activar el modo API.
-> Los pasos 3 y 4 funcionarán cuando se suba el código del backend y del frontend.
+> El frontend arranca en modo demostración. El backend publica las APIs de turnos (HU-01) y marcaciones (HU-02 y HU-03); consulta `frontend/README.md` y `frontend/docs/CONTRATOS_PENDIENTES.md` antes de activar el modo API.
 
 ## API disponible
 
@@ -66,6 +65,61 @@ curl -X POST http://localhost:8000/api/asistencia/turnos/ \
        "tolerancia_min":10,"refrigerio_min":60,"cruza_medianoche":"N",
        "dias":[{"dia_semana":1,"laborable":"S"},{"dia_semana":6,"laborable":"N"}]}'
 ```
+
+### HU-02 · Marcaciones (`/api/asistencia/marcaciones/`)
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| POST | `/api/asistencia/marcaciones/` | Registra una marcación (201). Contrato mínimo: `trabajador`, `tipo_marcacion` (ENT, SAL, IRF, FRF) y `dispositivo` (código). La hora la fija el servidor |
+| GET | `/api/asistencia/marcaciones/{id}/` | Detalle de una marcación |
+| PUT / PATCH / DELETE | `/api/asistencia/marcaciones/{id}/` | **405**: la marcación es inmutable (también en la BD: trigger + solo INSERT/SELECT) |
+
+Reglas (400 con mensaje legible): tipo o dispositivo inexistente o inactivo; observación con `| / \` o de más
+de 200 caracteres; coordenadas fuera de rango, latitud sin longitud o coordenadas en un dispositivo que no es
+móvil; `es_manual = S` (Sprint 1); trabajador inexistente, inactivo o fuera de su vínculo laboral; dos
+marcaciones del mismo tipo dentro de la ventana anti-duplicado (`ASISTENCIA_VENTANA_ANTIDUPLICADO_SEG`,
+120 s por defecto). En el método web se guarda la IP de origen.
+
+```bash
+curl -X POST http://localhost:8000/api/asistencia/marcaciones/ \
+  -H "Content-Type: application/json" -H "X-Usuario: ana.quispe" \
+  -d '{"trabajador":1,"tipo_marcacion":"ENT","dispositivo":"WEB-01"}'
+```
+
+### HU-03 · Consulta de marcaciones (`GET /api/asistencia/marcaciones/`)
+
+| Parámetro | Descripción |
+|---|---|
+| `desde`, `hasta` | Obligatorios, `AAAA-MM-DD`, rango inclusivo en hora de Lima |
+| `trabajador_id` | Trabajador a consultar. Un trabajador solo puede consultarse a sí mismo (403 si pide a otro); RR.HH. puede omitirlo para ver toda su empresa |
+| `empresa_id` | Solo RR.HH., cuando no se indica `trabajador_id` |
+| `page`, `page_size` | Paginación (50 por página por defecto, `ASISTENCIA_TAMANO_PAGINA`) |
+
+Respuesta `{ "count", "next", "previous", "results": [...] }` ordenada por `fecha_hora` ascendente; 400 si faltan
+parámetros, la fecha es inválida o `desde > hasta`; 404 si el trabajador no existe; 403 sin permiso.
+
+**Identidad provisional (hasta que Arquitectura defina el login):** el cliente envía `X-Trabajador` (id del
+trabajador de la sesión) y, si corresponde, `X-Perfil: RRHH`. Con usuarios de Django, el perfil RR.HH. lo da
+`is_staff` o el grupo `ASISTENCIA_GRUPO_RRHH` (por defecto `RRHH`).
+
+```bash
+curl "http://localhost:8000/api/asistencia/marcaciones/?trabajador_id=1&desde=2026-11-01&hasta=2026-11-30" \
+  -H "X-Trabajador: 1"
+```
+
+### Datos de prueba
+
+Los catálogos (`tipo_marcacion`, `tipo_dispositivo`, `estado_asistencia`, `tipo_permiso`) se cargan con
+`python manage.py migrate`. Para la demo del sprint (sede, trabajadores T0001/T0002 y dispositivos
+`WEB-01`, `MOV-01`, `QR-01` de la empresa 1):
+
+```bash
+cd backend
+python manage.py cargar_datos_prueba        # equivalente SQL: database/02_datos_prueba.sql
+```
+
+`database/03_permisos_rol_app.sql` crea el rol `asistencia_app` con solo INSERT y SELECT sobre `marcacion`
+(lo ejecuta el DBA; las migraciones siguen corriendo con el usuario dueño).
 
 ### Pruebas
 
