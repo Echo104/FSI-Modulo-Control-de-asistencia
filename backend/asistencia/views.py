@@ -18,7 +18,9 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
 from asistencia.models import Estado, Marcacion, Turno
+from asistencia.paginacion import PaginacionMarcaciones
 from asistencia.serializers import MarcacionSerializer, TurnoSerializer
+from asistencia.services import consulta as servicio_consulta
 from asistencia.services import turnos as servicio_turnos
 from asistencia.services.auditoria import obtener_actor, obtener_ip_origen
 
@@ -314,7 +316,68 @@ EJEMPLO_MARCACION_ERROR_400 = OpenApiExample(
 )
 
 
+PARAMETROS_CONSULTA = [
+    OpenApiParameter(
+        name="trabajador_id",
+        type=int,
+        location=OpenApiParameter.QUERY,
+        required=False,
+        description=(
+            "Trabajador a consultar. Un trabajador solo puede consultarse a sí mismo (403 en otro caso); "
+            "RR.HH. puede omitirlo para ver toda su empresa."
+        ),
+    ),
+    OpenApiParameter(
+        name="desde", type=str, location=OpenApiParameter.QUERY, required=True,
+        description="Primer día del rango, AAAA-MM-DD, en hora de Lima (inclusivo).",
+    ),
+    OpenApiParameter(
+        name="hasta", type=str, location=OpenApiParameter.QUERY, required=True,
+        description="Último día del rango, AAAA-MM-DD, en hora de Lima (inclusivo).",
+    ),
+    OpenApiParameter(
+        name="empresa_id", type=int, location=OpenApiParameter.QUERY, required=False,
+        description="Solo RR.HH.: empresa cuyas marcaciones se consultan cuando no se indica trabajador_id.",
+    ),
+]
+
+EJEMPLO_CONSULTA_RESPUESTA = OpenApiExample(
+    "Página de marcaciones",
+    value={
+        "count": 52,
+        "next": "http://localhost:8000/api/asistencia/marcaciones/?trabajador_id=1&desde=2026-11-01&hasta=2026-11-30&page=2",
+        "previous": None,
+        "results": [EJEMPLO_MARCACION_RESPUESTA.value],
+    },
+    response_only=True,
+)
+
+
 @extend_schema_view(
+    list=extend_schema(
+        summary="Consultar marcaciones por rango de fechas",
+        description=(
+            "Lista las marcaciones de un trabajador entre `desde` y `hasta` (ambos inclusivos, "
+            "interpretados en hora de Lima: una marcación a las 23:30 del último día aparece aunque "
+            "en UTC ya sea el día siguiente), ordenadas por `fecha_hora` ascendente y paginadas "
+            "(CA-01, CA-02, CA-06). Sin marcaciones responde 200 con `results` vacío (CA-04).\n\n"
+            "Errores: 400 si falta un parámetro, una fecha es inválida o `desde` > `hasta` (CA-03); "
+            "404 si el trabajador no existe (CA-05); 403 si quien consulta no es RR.HH. y pide a otro "
+            "trabajador (CA-07).\n\n"
+            "Identidad provisional mientras no haya autenticación: cabeceras `X-Trabajador` (id del "
+            "trabajador de la sesión) y `X-Perfil: RRHH` (perfil de RR.HH.). Con login, el perfil RR.HH. "
+            "lo da el grupo de Django configurado en `ASISTENCIA_GRUPO_RRHH` o `is_staff`."
+        ),
+        parameters=PARAMETROS_CONSULTA,
+        examples=[EJEMPLO_CONSULTA_RESPUESTA],
+        responses={
+            200: MarcacionSerializer(many=True),
+            400: OpenApiResponse(description="Parámetros inválidos"),
+            403: OpenApiResponse(description="Sin permiso para consultar a ese trabajador"),
+            404: OpenApiResponse(description="Trabajador inexistente"),
+        },
+        tags=["Marcaciones"],
+    ),
     create=extend_schema(
         summary="Registrar una marcación",
         description=(
@@ -346,6 +409,7 @@ EJEMPLO_MARCACION_ERROR_400 = OpenApiExample(
 )
 class MarcacionViewSet(
     mixins.CreateModelMixin,
+    mixins.ListModelMixin,
     mixins.RetrieveModelMixin,
     viewsets.GenericViewSet,
 ):
@@ -353,8 +417,30 @@ class MarcacionViewSet(
 
     serializer_class = MarcacionSerializer
     queryset = Marcacion.objects.select_related("dispositivo", "dispositivo__tipo_dispositivo")
+    pagination_class = PaginacionMarcaciones
     # CA-09: sin PUT, PATCH ni DELETE → DRF responde 405 Method Not Allowed.
     http_method_names = ["get", "post", "head", "options"]
+
+    # ------------------------------------------------------------------
+    # Consulta (HU-03)
+    # ------------------------------------------------------------------
+    def get_queryset(self):
+        if self.action != "list":
+            return super().get_queryset()
+        return servicio_consulta.consultar_marcaciones(self.request.query_params)
+
+    def paginate_queryset(self, queryset):
+        pagina = super().paginate_queryset(queryset)
+        if pagina is not None:
+            self._nombres = servicio_consulta.nombres_trabajadores(pagina)
+        return pagina
+
+    def get_serializer_context(self):
+        contexto = super().get_serializer_context()
+        nombres = getattr(self, "_nombres", None)
+        if nombres is not None:
+            contexto["nombres_trabajadores"] = nombres
+        return contexto
 
     def perform_create(self, serializer):
         serializer.save(
