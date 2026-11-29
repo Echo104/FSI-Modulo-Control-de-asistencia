@@ -320,3 +320,88 @@ class Dispositivo(AuditoriaModel):
     @property
     def activo(self) -> bool:
         return self.estado == Estado.ACTIVO
+
+    @property
+    def requiere_ubicacion(self) -> bool:
+        return self.tipo_dispositivo.requiere_ubicacion == SiNo.SI
+
+
+# ----------------------------------------------------------------------
+# Operación · Marcación (E5T_MARCACION) · SOLO INSERT y SELECT
+# ----------------------------------------------------------------------
+class Marcacion(models.Model):
+    """E5T_MARCACION · Evento crudo e inmutable (tabla asistencia.marcacion).
+
+    No se edita ni se borra: la corrección es una nueva marcación manual con
+    bitácora (historia posterior). Solo registra creación (sin actualizado_*).
+    `fecha_hora` la fija el servidor en UTC. `trabajador_id` va sin FK hasta
+    que Personal publique core.trabajador (Arquitectura, punto 6).
+    La inmutabilidad se refuerza en la BD con un trigger (migración 0003).
+    """
+
+    LATITUD_MIN, LATITUD_MAX = -90, 90
+    LONGITUD_MIN, LONGITUD_MAX = -180, 180
+    OBSERVACION_MAX = 200
+
+    id = models.BigAutoField(primary_key=True, db_column="marcacion_id")
+    empresa_id = models.BigIntegerField()
+    trabajador_id = models.BigIntegerField()
+    fecha_hora = models.DateTimeField()
+    tipo_marcacion = models.ForeignKey(
+        TipoMarcacion,
+        on_delete=models.PROTECT,
+        related_name="marcaciones",
+        db_column="tipo_marcacion",
+    )
+    dispositivo = models.ForeignKey(
+        Dispositivo,
+        on_delete=models.PROTECT,
+        related_name="marcaciones",
+        db_column="dispositivo_id",
+    )
+    es_manual = models.CharField(max_length=1, choices=SiNo.choices, default=SiNo.NO)
+    observacion = models.CharField(max_length=200, null=True, blank=True)
+    latitud = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    longitud = models.DecimalField(max_digits=10, decimal_places=6, null=True, blank=True)
+    ip_origen = models.CharField(max_length=45, null=True, blank=True)
+    creado_en = models.DateTimeField(auto_now_add=True)
+    creado_por = models.CharField(max_length=128)
+
+    class Meta:
+        db_table = 'asistencia"."marcacion'
+        ordering = ["fecha_hora", "id"]
+        indexes = [
+            models.Index(
+                fields=["trabajador_id", "fecha_hora"], name="ix_marcacion_trabajador_fecha"
+            ),
+            models.Index(fields=["empresa_id", "fecha_hora"], name="ix_marcacion_empresa_fecha"),
+        ]
+        constraints = [
+            # CA-03: duplicado exacto rechazado también en la BD.
+            models.UniqueConstraint(
+                fields=["trabajador_id", "fecha_hora", "tipo_marcacion"],
+                name="uq_marcacion_trabajador_fecha_tipo",
+            ),
+            models.CheckConstraint(
+                condition=Q(es_manual__in=["S", "N"]), name="ck_marcacion_es_manual_sn"
+            ),
+            # CA-08: coordenadas dentro de rango y latitud siempre con longitud.
+            models.CheckConstraint(
+                condition=Q(latitud__isnull=True)
+                | (Q(latitud__gte=-90) & Q(latitud__lte=90)),
+                name="ck_marcacion_latitud_rango",
+            ),
+            models.CheckConstraint(
+                condition=Q(longitud__isnull=True)
+                | (Q(longitud__gte=-180) & Q(longitud__lte=180)),
+                name="ck_marcacion_longitud_rango",
+            ),
+            models.CheckConstraint(
+                condition=(Q(latitud__isnull=True) & Q(longitud__isnull=True))
+                | (Q(latitud__isnull=False) & Q(longitud__isnull=False)),
+                name="ck_marcacion_latitud_con_longitud",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.trabajador_id} · {self.tipo_marcacion_id} · {self.fecha_hora:%Y-%m-%d %H:%M:%S}"

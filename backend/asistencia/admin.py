@@ -3,6 +3,7 @@ from django.contrib import admin
 from .models import (
     Dispositivo,
     EstadoAsistencia,
+    Marcacion,
     TipoDispositivo,
     TipoMarcacion,
     TipoPermiso,
@@ -89,6 +90,36 @@ class DispositivoAdmin(admin.ModelAdmin):
     list_filter = ("estado", "empresa_id", "tipo_dispositivo")
     search_fields = ("codigo", "nombre")
     readonly_fields = ("creado_en", "actualizado_en")
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(Marcacion)
+class MarcacionAdmin(admin.ModelAdmin):
+    """Solo lectura: la marcación es inmutable y se registra únicamente por la API."""
+
+    list_display = (
+        "id",
+        "empresa_id",
+        "trabajador_id",
+        "fecha_hora",
+        "tipo_marcacion",
+        "dispositivo",
+        "es_manual",
+        "ip_origen",
+        "creado_por",
+    )
+    list_filter = ("tipo_marcacion", "es_manual", "empresa_id")
+    search_fields = ("trabajador_id", "observacion")
+    date_hierarchy = "fecha_hora"
+    ordering = ("-fecha_hora",)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
 
     def has_delete_permission(self, request, obj=None):
         return False
