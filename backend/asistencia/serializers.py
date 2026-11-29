@@ -1,16 +1,20 @@
-"""Serializers de HU-01 · Turnos.
+"""Serializers del módulo Control de Asistencia.
 
-Contrato JSON de `/api/asistencia/turnos/` y validaciones de entrada
-(CA-02 a CA-05 y CA-09). Las reglas de persistencia viven en
-`asistencia.services.turnos`.
+- HU-01 · Turnos: contrato de `/api/asistencia/turnos/` (CA-02 a CA-05 y CA-09).
+- HU-02/HU-03 · Marcaciones: contrato de `/api/asistencia/marcaciones/`
+  (CA-02 a CA-12 de HU-02). La hora NUNCA viene del cliente: la fija el servidor.
+
+Las reglas de persistencia viven en `asistencia.services`.
 """
 from collections import Counter
 
 from rest_framework import serializers
 
-from asistencia.models import SiNo, Turno, TurnoDia
+from asistencia.models import Marcacion, SiNo, Turno, TurnoDia
+from asistencia.services import marcaciones as servicio_marcaciones
 from asistencia.services import turnos as servicio_turnos
 from asistencia.validators import validar_texto_libre
+from core.models import Trabajador
 
 NOMBRES_DIA = {
     1: "lunes",
@@ -195,4 +199,187 @@ class TurnoSerializer(serializers.ModelSerializer):
         datos = super().to_representation(instance)
         # CA-08: el detalle incluye sus días (solo los vigentes, de lunes a domingo).
         datos["dias"] = TurnoDiaSerializer(instance.dias_activos(), many=True).data
+        return datos
+
+
+# ======================================================================
+# HU-02 · Marcaciones
+# ======================================================================
+
+class MarcacionSerializer(serializers.ModelSerializer):
+    """Marcación: entrada (contrato mínimo) y salida (con datos legibles)."""
+
+    trabajador = serializers.IntegerField(
+        source="trabajador_id",
+        min_value=1,
+        help_text="Identificador del trabajador que marca.",
+    )
+    trabajador_nombre = serializers.SerializerMethodField(
+        help_text="Apellidos y nombres del trabajador (solo lectura)."
+    )
+    tipo_marcacion = serializers.CharField(
+        max_length=3,
+        help_text="ENT = entrada, SAL = salida, IRF = inicio refrigerio, FRF = fin refrigerio.",
+    )
+    dispositivo = serializers.CharField(
+        max_length=64,
+        help_text="Código del dispositivo (identificador único por empresa) desde el que se marca.",
+    )
+    dispositivo_nombre = serializers.CharField(
+        source="dispositivo.nombre", read_only=True
+    )
+    tipo_dispositivo = serializers.CharField(
+        source="dispositivo.tipo_dispositivo_id",
+        read_only=True,
+        help_text="Método de marcación del dispositivo: WEB, MOV, QRC o MAN.",
+    )
+    es_manual = serializers.ChoiceField(
+        choices=SiNo.choices,
+        default=SiNo.NO,
+        help_text="En el Sprint 1 solo se acepta N (la marcación manual de RR.HH. es una historia posterior).",
+    )
+    observacion = serializers.CharField(
+        max_length=Marcacion.OBSERVACION_MAX,
+        required=False,
+        allow_null=True,
+        allow_blank=True,
+        validators=[validar_texto_libre],
+        help_text="Texto libre opcional (máx. 200). No admite los caracteres | / \\",
+    )
+    latitud = serializers.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        required=False,
+        allow_null=True,
+        min_value=Marcacion.LATITUD_MIN,
+        max_value=Marcacion.LATITUD_MAX,
+        help_text="Solo método móvil (MOV). Entre -90 y 90.",
+    )
+    longitud = serializers.DecimalField(
+        max_digits=10,
+        decimal_places=6,
+        required=False,
+        allow_null=True,
+        min_value=Marcacion.LONGITUD_MIN,
+        max_value=Marcacion.LONGITUD_MAX,
+        help_text="Solo método móvil (MOV). Entre -180 y 180. Obligatoria si se envía latitud.",
+    )
+
+    class Meta:
+        model = Marcacion
+        fields = [
+            "id",
+            "empresa_id",
+            "trabajador",
+            "trabajador_nombre",
+            "tipo_marcacion",
+            "fecha_hora",
+            "dispositivo",
+            "dispositivo_nombre",
+            "tipo_dispositivo",
+            "es_manual",
+            "observacion",
+            "latitud",
+            "longitud",
+            "ip_origen",
+            "creado_en",
+            "creado_por",
+        ]
+        # CA-02: fecha_hora es de solo lectura; si el cliente la envía se ignora.
+        read_only_fields = ["id", "empresa_id", "fecha_hora", "ip_origen", "creado_en", "creado_por"]
+
+    # ------------------------------------------------------------------
+    # Validaciones por campo
+    # ------------------------------------------------------------------
+    def validate_tipo_marcacion(self, valor: str):
+        return servicio_marcaciones.resolver_tipo_marcacion(valor.strip().upper())
+
+    def validate_dispositivo(self, valor: str) -> str:
+        valor = valor.strip()
+        if not valor:
+            raise serializers.ValidationError("El código del dispositivo es obligatorio.")
+        return valor
+
+    def validate_es_manual(self, valor: str) -> str:
+        """CA-11: en el Sprint 1 solo se aceptan marcaciones con es_manual = N."""
+        if valor == SiNo.SI:
+            raise serializers.ValidationError(
+                "En este sprint solo se aceptan marcaciones automáticas (es_manual = N). "
+                "La marcación manual de RR.HH. llegará en una historia posterior."
+            )
+        return valor
+
+    def validate_observacion(self, valor):
+        if valor is None:
+            return None
+        valor = valor.strip()
+        return valor or None
+
+    # ------------------------------------------------------------------
+    # Validaciones cruzadas
+    # ------------------------------------------------------------------
+    def validate(self, datos: dict) -> dict:
+        try:
+            trabajador = servicio_marcaciones.resolver_trabajador(datos["trabajador_id"])
+        except serializers.ValidationError as error:
+            raise serializers.ValidationError({"trabajador": error.detail})
+        try:
+            dispositivo = servicio_marcaciones.resolver_dispositivo(
+                trabajador.empresa_id, datos["dispositivo"]
+            )
+        except serializers.ValidationError as error:
+            raise serializers.ValidationError({"dispositivo": error.detail})
+
+        # CA-08: latitud sin longitud (o al revés) responde 400; solo el método móvil guarda coordenadas.
+        latitud = datos.get("latitud")
+        longitud = datos.get("longitud")
+        errores = {}
+        if latitud is not None and longitud is None:
+            errores["longitud"] = ["La longitud es obligatoria cuando se envía latitud."]
+        if longitud is not None and latitud is None:
+            errores["latitud"] = ["La latitud es obligatoria cuando se envía longitud."]
+        if (latitud is not None or longitud is not None) and not dispositivo.requiere_ubicacion:
+            errores["latitud"] = [
+                f"Las coordenadas solo se aceptan en dispositivos móviles (MOV); "
+                f"«{dispositivo.codigo}» es de tipo {dispositivo.tipo_dispositivo_id}."
+            ]
+        if errores:
+            raise serializers.ValidationError(errores)
+
+        datos["trabajador"] = trabajador
+        datos["dispositivo"] = dispositivo
+        return datos
+
+    # ------------------------------------------------------------------
+    # Persistencia (delegada a la capa de servicios)
+    # ------------------------------------------------------------------
+    def create(self, validated_data: dict) -> Marcacion:
+        return servicio_marcaciones.registrar_marcacion(
+            trabajador=validated_data["trabajador"],
+            tipo_marcacion=validated_data["tipo_marcacion"],
+            dispositivo=validated_data["dispositivo"],
+            actor=validated_data.get("actor", "sistema"),
+            observacion=validated_data.get("observacion"),
+            latitud=validated_data.get("latitud"),
+            longitud=validated_data.get("longitud"),
+            ip_origen=validated_data.get("ip_origen"),
+        )
+
+    def update(self, instance, validated_data):  # pragma: no cover - CA-09
+        raise serializers.ValidationError("La marcación es inmutable: no se puede modificar.")
+
+    # ------------------------------------------------------------------
+    # Representación
+    # ------------------------------------------------------------------
+    def get_trabajador_nombre(self, marcacion: Marcacion) -> str | None:
+        nombres = self.context.get("nombres_trabajadores")
+        if nombres is not None:
+            return nombres.get(marcacion.trabajador_id)
+        trabajador = Trabajador.objects.filter(pk=marcacion.trabajador_id).only("apellidos_nombres").first()
+        return trabajador.apellidos_nombres if trabajador else None
+
+    def to_representation(self, marcacion: Marcacion) -> dict:
+        datos = super().to_representation(marcacion)
+        datos["tipo_marcacion"] = marcacion.tipo_marcacion_id
+        datos["dispositivo"] = marcacion.dispositivo.codigo
         return datos
