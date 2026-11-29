@@ -146,3 +146,177 @@ class TurnoDia(AuditoriaModel):
 
     def __str__(self):
         return f"{self.turno_id} · día {self.dia_semana} ({self.laborable})"
+
+
+# ----------------------------------------------------------------------
+# Catálogos (E5Z_*) · carga inicial por seed en la migración 0002.
+# PK = código legible de 3 letras; nunca se borran, se inactivan.
+# ----------------------------------------------------------------------
+class CatalogoModel(AuditoriaModel):
+    """Base de los catálogos referenciales del módulo."""
+
+    codigo = models.CharField(max_length=3, primary_key=True)
+    descripcion = models.CharField(max_length=100)
+    estado = models.CharField(
+        max_length=1, choices=Estado.choices, default=Estado.ACTIVO
+    )
+
+    class Meta:
+        abstract = True
+        ordering = ["codigo"]
+
+    def __str__(self):
+        return f"{self.codigo} · {self.descripcion}"
+
+    @property
+    def activo(self) -> bool:
+        return self.estado == Estado.ACTIVO
+
+
+class TipoMarcacion(CatalogoModel):
+    """E5Z_TIPO_MARCACION · ENT, SAL, IRF, FRF (tabla asistencia.tipo_marcacion)."""
+
+    ENTRADA = "ENT"
+    SALIDA = "SAL"
+    INICIO_REFRIGERIO = "IRF"
+    FIN_REFRIGERIO = "FRF"
+
+    class Meta(CatalogoModel.Meta):
+        db_table = 'asistencia"."tipo_marcacion'
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(estado__in=["A", "I"]), name="ck_tipo_marcacion_estado_ai"
+            ),
+        ]
+
+
+class TipoDispositivo(CatalogoModel):
+    """E5Z_TIPO_DISPOSITIVO · WEB, MOV, QRC, MAN, BIO (tabla asistencia.tipo_dispositivo).
+
+    `requiere_ubicacion` = S solo para MOV. BIO se documenta pero queda inactivo en la v1.
+    """
+
+    WEB = "WEB"
+    MOVIL = "MOV"
+    QR = "QRC"
+    MANUAL = "MAN"
+    BIOMETRICO = "BIO"
+
+    requiere_ubicacion = models.CharField(
+        max_length=1, choices=SiNo.choices, default=SiNo.NO
+    )
+
+    class Meta(CatalogoModel.Meta):
+        db_table = 'asistencia"."tipo_dispositivo'
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(requiere_ubicacion__in=["S", "N"]),
+                name="ck_tipo_dispositivo_requiere_ubicacion_sn",
+            ),
+            models.CheckConstraint(
+                condition=Q(estado__in=["A", "I"]), name="ck_tipo_dispositivo_estado_ai"
+            ),
+        ]
+
+
+class EstadoAsistencia(CatalogoModel):
+    """E5Z_ESTADO_ASISTENCIA · PRE, TAR, FAL, FJU, PER, VAC, DME, FER, DES."""
+
+    cuenta_trabajado = models.CharField(
+        max_length=1, choices=SiNo.choices, default=SiNo.NO
+    )
+    cuenta_falta = models.CharField(
+        max_length=1, choices=SiNo.choices, default=SiNo.NO
+    )
+
+    class Meta(CatalogoModel.Meta):
+        db_table = 'asistencia"."estado_asistencia'
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(cuenta_trabajado__in=["S", "N"]),
+                name="ck_estado_asistencia_cuenta_trabajado_sn",
+            ),
+            models.CheckConstraint(
+                condition=Q(cuenta_falta__in=["S", "N"]),
+                name="ck_estado_asistencia_cuenta_falta_sn",
+            ),
+            models.CheckConstraint(
+                condition=Q(estado__in=["A", "I"]), name="ck_estado_asistencia_estado_ai"
+            ),
+        ]
+
+
+class TipoPermiso(CatalogoModel):
+    """E5Z_TIPO_PERMISO · PCG, PSG, VAC, DME, JUS, LIC (tabla asistencia.tipo_permiso)."""
+
+    con_goce = models.CharField(max_length=1, choices=SiNo.choices, default=SiNo.NO)
+    requiere_sustento = models.CharField(
+        max_length=1, choices=SiNo.choices, default=SiNo.NO
+    )
+    estado_resultante = models.ForeignKey(
+        EstadoAsistencia,
+        on_delete=models.PROTECT,
+        related_name="tipos_permiso",
+        db_column="estado_resultante",
+    )
+
+    class Meta(CatalogoModel.Meta):
+        db_table = 'asistencia"."tipo_permiso'
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(con_goce__in=["S", "N"]), name="ck_tipo_permiso_con_goce_sn"
+            ),
+            models.CheckConstraint(
+                condition=Q(requiere_sustento__in=["S", "N"]),
+                name="ck_tipo_permiso_requiere_sustento_sn",
+            ),
+            models.CheckConstraint(
+                condition=Q(estado__in=["A", "I"]), name="ck_tipo_permiso_estado_ai"
+            ),
+        ]
+
+
+# ----------------------------------------------------------------------
+# Configuración · Dispositivo (E5M_DISPOSITIVO)
+# ----------------------------------------------------------------------
+class Dispositivo(AuditoriaModel):
+    """E5M_DISPOSITIVO · Punto de marcación por sede (tabla asistencia.dispositivo).
+
+    `codigo` es el identificador que el dispositivo envía en cada marcación;
+    es único por empresa. `establecimiento_id` va sin FK en la primera
+    migración (core.establecimiento la publica Chapter Back).
+    """
+
+    id = models.AutoField(primary_key=True, db_column="dispositivo_id")
+    empresa_id = models.BigIntegerField()
+    establecimiento_id = models.BigIntegerField()
+    tipo_dispositivo = models.ForeignKey(
+        TipoDispositivo,
+        on_delete=models.PROTECT,
+        related_name="dispositivos",
+        db_column="tipo_dispositivo",
+    )
+    codigo = models.CharField(max_length=64)
+    nombre = models.CharField(max_length=100)
+    estado = models.CharField(
+        max_length=1, choices=Estado.choices, default=Estado.ACTIVO
+    )
+
+    class Meta:
+        db_table = 'asistencia"."dispositivo'
+        ordering = ["empresa_id", "codigo"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["empresa_id", "codigo"], name="uq_dispositivo_empresa_codigo"
+            ),
+            models.CheckConstraint(
+                condition=Q(estado__in=["A", "I"]), name="ck_dispositivo_estado_ai"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.codigo} · {self.nombre}"
+
+    @property
+    def activo(self) -> bool:
+        return self.estado == Estado.ACTIVO
