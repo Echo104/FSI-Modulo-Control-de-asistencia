@@ -5,7 +5,7 @@ import { ErrorContratoPendiente } from '../http/errores'
 import type { DatosTurno, FiltroEstadoTurno, Turno, TurnoDto } from '@/types/turnos'
 import { aTurno, aTurnoEscrituraDto, extraerLista } from './mapeadores'
 
-/** Endpoints propuestos en la HU-01: GET/POST /turnos/ · GET/PUT/PATCH/DELETE /turnos/{id}/ */
+/** Endpoints de HU-01: GET/POST /turnos/ · GET/PUT/PATCH/DELETE /turnos/{id}/ */
 const RUTA = '/turnos/'
 
 function empresaId(): number {

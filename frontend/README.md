@@ -2,7 +2,7 @@
 
 Interfaz web del módulo de control de asistencia de trabajadores (proyecto de Sistemas de Información). Cubre tres pantallas: **Turnos**, **Marcar** y **Consulta**.
 
-> **Estado de la integración:** `main` contiene la estructura inicial de Django; una rama del equipo ya define la API de Turnos, pero aún no está integrada. Marcaciones y sesión siguen pendientes. La aplicación arranca por defecto en **modo demostración** (datos simulados, con un aviso permanente). La conexión real aún no se ha comprobado. Consulta [`docs/CONTRATOS_PENDIENTES.md`](docs/CONTRATOS_PENDIENTES.md).
+> **Estado de la integración:** `main` contiene la API de Turnos. Se verificó el flujo de Turnos contra Django y PostgreSQL en un entorno local de prueba; consulta [`docs/VERIFICACION_TURNOS_API.md`](docs/VERIFICACION_TURNOS_API.md). Marcaciones, trabajadores y sesión siguen pendientes. La aplicación arranca por defecto en **modo demostración** (datos simulados, con un aviso permanente). Consulta [`docs/CONTRATOS_PENDIENTES.md`](docs/CONTRATOS_PENDIENTES.md) para los límites del modo API.
 
 ## Requisitos
 
@@ -109,7 +109,7 @@ Enlace «Saltar al contenido», etiquetas enlazadas a cada campo, errores asocia
 
 `npm test` ejecuta pruebas unitarias de: conversión a hora de Lima (incluido el límite de medianoche), validaciones, traducción de errores, mapeadores, cliente HTTP (con `fetch` simulado), que el cliente real **no envía hora** al marcar, y las reglas de los servicios de demostración.
 
-Estas pruebas **no** validan un backend real ni los componentes visuales.
+Estas pruebas automáticas **no** validan un backend real ni los componentes visuales. La prueba manual de Turnos con la API y su resultado están en [`docs/VERIFICACION_TURNOS_API.md`](docs/VERIFICACION_TURNOS_API.md).
 
 ## Decisiones de diseño
 
@@ -119,4 +119,4 @@ Estas pruebas **no** validan un backend real ni los componentes visuales.
 
 ## Pendiente para integrar
 
-Ver [`docs/CONTRATOS_PENDIENTES.md`](docs/CONTRATOS_PENDIENTES.md): autenticación y roles, código de dispositivo web, catálogo de trabajadores, nombres definitivos de campos y forma de la paginación.
+Ver [`docs/CONTRATOS_PENDIENTES.md`](docs/CONTRATOS_PENDIENTES.md): autenticación y roles, código de dispositivo web, catálogo de trabajadores y contratos pendientes de Marcaciones y Consulta. El contrato de Turnos se verificó localmente con la API real.
