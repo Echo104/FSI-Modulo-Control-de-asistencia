@@ -39,8 +39,7 @@ Módulo de Control de Asistencia del ERP académico (Fundamentos de Sistemas de 
    npm run dev    # http://localhost:5173
    ```
 
-> El frontend arranca en modo demostración. La estructura inicial del backend existe, pero la API de asistencia sigue pendiente. Consulta `frontend/README.md` y `frontend/docs/CONTRATOS_PENDIENTES.md` antes de activar el modo API.
-> Los pasos 3 y 4 funcionarán cuando se suba el código del backend y del frontend.
+> El frontend arranca en modo demostración. La API de **Turnos** ya está integrada y se puede probar con `VITE_API_MODE=api` y `VITE_PRUEBA_EMPRESA_ID=1` en `frontend/.env.local`. Consulta [la verificación de Turnos](frontend/docs/VERIFICACION_TURNOS_API.md) para reproducir el flujo. Las APIs de marcaciones, trabajadores y sesión siguen pendientes; consulta también [los contratos pendientes](frontend/docs/CONTRATOS_PENDIENTES.md).
 
 ## API disponible
 
