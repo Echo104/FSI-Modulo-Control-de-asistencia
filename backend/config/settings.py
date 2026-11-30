@@ -94,6 +94,14 @@ SPECTACULAR_SETTINGS = {
     },
 }
 
+# Parámetros del módulo Control de Asistencia (HU-02 y HU-03)
+# CA-04 de HU-02: ventana anti-duplicado en segundos (Diccionario: 2 minutos).
+ASISTENCIA_VENTANA_ANTIDUPLICADO_SEG = int(os.getenv("ASISTENCIA_VENTANA_ANTIDUPLICADO_SEG", "120"))
+# CA-06 de HU-03: tamaño de página de la consulta de marcaciones (propuesta del PO: 50).
+ASISTENCIA_TAMANO_PAGINA = int(os.getenv("ASISTENCIA_TAMANO_PAGINA", "50"))
+# CA-07 de HU-03: grupo de Django cuyos usuarios tienen perfil RR.HH.
+ASISTENCIA_GRUPO_RRHH = os.getenv("ASISTENCIA_GRUPO_RRHH", "RRHH")
+
 CORS_ALLOWED_ORIGINS = os.getenv(
     "CORS_ALLOWED_ORIGINS", "http://localhost:5173"
 ).split(",")

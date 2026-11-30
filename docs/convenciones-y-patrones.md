@@ -9,7 +9,9 @@ backend/
     models.py              # tablas del módulo
     serializers.py         # validación de entrada/salida (HTTP 400 con errores legibles)
     views.py               # ViewSets: solo orquestan la petición
-    services/              # reglas de negocio (consolidación, cierre de periodo, anti-duplicado)
+    services/              # reglas de negocio (turnos, marcaciones, consulta, perfil, auditoría)
+    paginacion.py          # paginación de la consulta de marcaciones
+    management/commands/   # cargar_datos_prueba
     urls.py
   tests/                   # pytest
 ```
