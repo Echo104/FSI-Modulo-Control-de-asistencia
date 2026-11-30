@@ -60,7 +60,7 @@ export type ErroresFormularioTurno = Partial<Record<CampoFormularioTurno, string
 export type FiltroEstadoTurno = Estado | 'todos'
 
 /* ------------------------------------------------------------------ */
-/* Contrato de la rama feat/hu01-turnos-backend (aún pendiente de integrar en main). */
+/* Contrato de la API de Turnos integrada en main. */
 /* Si backend cambia un nombre, solo se corrige en services/api/mapeadores.ts */
 /* ------------------------------------------------------------------ */
 

@@ -1,6 +1,6 @@
 # Contratos pendientes con el backend
 
-El frontend se construyó a partir de las historias de usuario **HU-01** (turnos), **HU-02** (marcación) y **HU-03** (consulta). La rama remota `feat/hu01-turnos-backend` ya publica un contrato para Turnos, pero todavía no está integrada en `main`. Las APIs de marcaciones, trabajadores y sesión siguen pendientes. **No se ha comprobado una sesión completa del frontend contra el backend real.**
+El frontend se construyó a partir de las historias de usuario **HU-01** (turnos), **HU-02** (marcación) y **HU-03** (consulta). La API de Turnos ya está integrada en `main` y su flujo se probó desde la pantalla contra Django y PostgreSQL en un entorno local; el registro reproducible está en [VERIFICACION_TURNOS_API.md](VERIFICACION_TURNOS_API.md). Las APIs de marcaciones, trabajadores y sesión siguen pendientes. **No se ha comprobado el módulo completo contra el backend real.**
 
 Este documento separa tres cosas:
 
@@ -38,7 +38,7 @@ Todas las suposiciones están aisladas: cuando backend confirme o cambie algo, s
 ## 2. Contratos conocidos y suposiciones pendientes
 
 ### 2.1 Nombres de campos de Turno
-La rama `feat/hu01-turnos-backend` define el siguiente contrato para Turnos:
+La API de Turnos integrada en `main` define el siguiente contrato:
 
 ```json
 {
@@ -57,14 +57,14 @@ La rama `feat/hu01-turnos-backend` define el siguiente contrato para Turnos:
 }
 ```
 
-- `tolerancia_min`, `refrigerio_min`, `dia_semana`, `S`/`N` y el máximo de 100 caracteres del nombre coinciden con el serializer de esa rama.
+- `tolerancia_min`, `refrigerio_min`, `dia_semana`, `S`/`N` y el máximo de 100 caracteres del nombre coinciden con el serializer integrado.
 - El backend exige `empresa_id` al crear o editar. Hasta que la sesión aporte la empresa, el modo API requiere `VITE_PRUEBA_EMPRESA_ID` para pruebas locales. No se usa un identificador fijo en el código.
 - El backend aún no aplica autorización por empresa a las operaciones de detalle; se requiere protección del lado del servidor antes de un uso real con múltiples empresas.
 
 **Dónde se corrige:** `src/types/turnos.ts` (interfaces `TurnoDto`, `TurnoEscrituraDto`) y `src/services/api/mapeadores.ts`.
 
 ### 2.2 Listado de turnos
-- La rama backend documenta `GET /turnos/?estado=A|I|todos&empresa_id=...`; sin `estado` devuelve los activos. La interfaz usa una sola petición para cada filtro.
+- El backend implementa `GET /turnos/?estado=A|I|todos&empresa_id=...`; sin `estado` devuelve los activos. La interfaz usa una sola petición para cada filtro.
 - El serializer devuelve los días del turno. Si una versión futura omite `dias` en el listado, la tabla muestra «No incluido en el listado».
 
 **Dónde se corrige:** `src/services/api/turnosApi.ts`.
@@ -100,7 +100,7 @@ Se asume que `POST /marcaciones/` devuelve `201` con la marcación creada, inclu
 **Dónde se corrige:** `src/services/api/marcacionesApi.ts` y `mapeadores.ts`.
 
 ### 2.5 Formato de errores
-Se asume el formato estándar de DRF, con mensajes ya en español:
+El error 400 por nombre de Turno duplicado se comprobó con el formato estándar de DRF y se mostró junto al campo correspondiente. Los demás errores de Turnos y los de APIs todavía pendientes deben verificarse al integrarse:
 
 ```json
 { "nombre": ["Ya existe un turno con ese nombre."] }
@@ -118,7 +118,7 @@ Los mensajes de 401, 403, 404, 405 y 5xx se muestran con textos propios en espa�
 
 ---
 
-## 3. Lo que falta por completo (bloquea la conexión real)
+## 3. Lo que falta para completar la integración del módulo
 
 | # | Qué falta | Por qué importa | Solución temporal en el frontend |
 |---|---|---|---|
@@ -147,15 +147,15 @@ Conviene que el equipo las confirme o las quite:
 
 1. Copia `.env.example` como `.env.local`.
 2. Cambia `VITE_API_MODE=api`.
-3. Completa (según el avance de backend) `VITE_API_PROXY_TARGET`, `VITE_CODIGO_DISPOSITIVO_WEB`, `VITE_API_RUTA_TRABAJADORES` y las variables `VITE_PRUEBA_*`.
-4. Reinicia `npm run dev` y revisa cada punto de la sección 2 contra las respuestas reales (pestaña *Red* del navegador).
+3. Para probar Turnos, configura `VITE_PRUEBA_EMPRESA_ID` con un identificador de empresa válido en el entorno de prueba. `VITE_API_PROXY_TARGET` debe apuntar al backend. Marcaciones y Consulta requieren además las demás variables `VITE_*` cuando sus APIs estén disponibles.
+4. Reinicia `npm run dev` y comprueba las peticiones de Turnos en la pestaña *Red* del navegador; sigue el procedimiento de [VERIFICACION_TURNOS_API.md](VERIFICACION_TURNOS_API.md).
 5. Ajusta `mapeadores.ts` y los tipos `*Dto` si algún nombre de campo difiere.
 
 Ninguna pantalla cambia: solo la capa `src/services/`.
 
-## 6. Qué NO se ha comprobado
+## 6. Alcance de la verificación
 
-- Ninguna petición real del frontend contra el backend; la API de Turnos está en una rama aún no integrada en `main`.
-- El contrato de Turnos se contrastó con el código y ejemplos de esa rama; los de marcaciones y trabajadores siguen sin verificar.
+- Turnos: se verificaron en local listado, creación, edición, rechazo de nombre duplicado y baja lógica desde la pantalla con la API real. Esto no prueba autorización multiempresa ni despliegue en producción.
+- Los contratos de marcaciones y trabajadores siguen sin verificar contra sus APIs reales.
 - El comportamiento con autenticación real.
-- Las pruebas automáticas validan el cliente HTTP con `fetch` simulado y los servicios de demostración; **no** prueban el backend.
+- Las pruebas automáticas del frontend validan el cliente HTTP con `fetch` simulado y los servicios de demostración; **no** prueban por sí solas el backend. La verificación manual de Turnos y las pruebas del backend se registran por separado.
